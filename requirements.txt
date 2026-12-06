@@ -1,0 +1,3 @@
+flet[all]==1.1.4
+flet-charts==1.1.4
+httpx

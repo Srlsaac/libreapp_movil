@@ -1,0 +1,216 @@
+"""Punto de entrada de la aplicación LibreApp (móvil)."""
+import flet as ft
+
+from services.api_client import ApiClient, ApiError
+from services.auth_service import AuthService
+from services.autores_service import AutoresService
+from services.categorias_service import CategoriasService
+from services.isbn_service import IsbnService
+from services.libros_service import LibrosService
+from services.prestamos_service import PrestamosService
+from services.resumen_service import ResumenService
+from ui.components import ejecutar
+from ui.screens.categoria_form_screen import CategoriaFormScreen
+from ui.screens.categorias_screen import CategoriasScreen
+from ui.screens.dashboard_screen import DashboardScreen
+from ui.screens.isbn_screen import IsbnScreen
+from ui.screens.libro_form_screen import LibroFormScreen
+from ui.screens.libros_screen import LibrosScreen
+from ui.screens.login_screen import LoginScreen
+from ui.screens.prestamos_screen import PrestamosScreen
+
+
+class LibreApp:
+    def __init__(self, page: ft.Page):
+        self.page = page
+        self.cliente = ApiClient()
+        self.cliente.al_expirar_sesion = self.sesion_expirada
+        self.auth = AuthService(self.cliente)
+        self.libros = LibrosService(self.cliente)
+        self.autores = AutoresService(self.cliente)
+        self.categorias = CategoriasService(self.cliente)
+        self.resumen = ResumenService(self.cliente)
+        self.prestamos = PrestamosService(self.cliente)
+        self.isbn = IsbnService(self.cliente)
+        self.menu: list = []  # (título, ícono, función async que muestra la pantalla)
+        self.boton_tema = ft.IconButton(on_click=self.cambiar_tema)
+        self._icono_tema()
+
+    # ---------- Tema claro / oscuro ----------
+
+    def _icono_tema(self) -> None:
+        """El ícono indica el tema al que se cambiará al pulsarlo."""
+        claro = self.page.theme_mode == ft.ThemeMode.LIGHT
+        self.boton_tema.icon = ft.Icons.DARK_MODE if claro else ft.Icons.LIGHT_MODE
+        self.boton_tema.tooltip = "Tema oscuro" if claro else "Tema claro"
+
+    async def cambiar_tema(self, e) -> None:
+        claro = self.page.theme_mode == ft.ThemeMode.LIGHT
+        self.page.theme_mode = ft.ThemeMode.DARK if claro else ft.ThemeMode.LIGHT
+        self._icono_tema()
+        self.page.update()
+
+    # ---------- Pantallas ----------
+
+    def mostrar(self, vista: ft.Control) -> None:
+        """Reemplaza el contenido de la página por la pantalla indicada."""
+        self.page.controls.clear()
+        self.page.controls.append(ft.SafeArea(expand=True, content=vista))
+        self.page.update()
+
+    def mostrar_login(self, mensaje: str | None = None) -> None:
+        self.page.appbar = None
+        self.page.drawer = None
+        self.mostrar(LoginScreen(self.auth, self.sesion_iniciada, mensaje).vista)
+
+    async def mostrar_inicio_sesion(self, usuario) -> None:
+        """Arma la barra superior y el menú lateral según el rol y abre el Inicio."""
+        # «Vencidos» debe quedar siempre como última opción (lo usa ver_vencidos).
+        self.menu = [
+            ("Inicio", ft.Icons.HOME, self.ir_inicio),
+            ("Libros", ft.Icons.MENU_BOOK, self.ir_libros),
+            ("Categorías", ft.Icons.CATEGORY, self.ir_categorias),
+            (
+                "Préstamos" if usuario.es_admin else "Mis préstamos",
+                ft.Icons.SWAP_HORIZ,
+                self.ir_prestamos,
+            ),
+            ("API pública", ft.Icons.PUBLIC, self.ir_isbn),
+            ("Vencidos", ft.Icons.WARNING_AMBER, self.ir_vencidos),
+        ]
+
+        destinos = [ft.NavigationDrawerDestination(label=t, icon=i) for t, i, _ in self.menu]
+        destinos.append(ft.NavigationDrawerDestination(label="Cerrar sesión", icon=ft.Icons.LOGOUT))
+
+        self.page.drawer = ft.NavigationDrawer(
+            selected_index=0,
+            on_change=self.cambiar_opcion,
+            controls=[
+                ft.Container(
+                    padding=20,
+                    content=ft.Column(
+                        controls=[
+                            ft.Text(usuario.nombre, size=18, weight=ft.FontWeight.BOLD),
+                            ft.Text(f"Rol: {usuario.rol}"),
+                        ]
+                    ),
+                ),
+                ft.Divider(),
+                *destinos,
+            ],
+        )
+        self.page.appbar = ft.AppBar(
+            leading=ft.IconButton(icon=ft.Icons.MENU, on_click=self.abrir_menu),
+            title=ft.Text("Inicio"),
+            actions=[self.boton_tema],
+        )
+        await self.ir_a(0)
+
+    async def abrir_menu(self, e) -> None:
+        await ejecutar(self.page.show_drawer())
+
+    async def cambiar_opcion(self, e) -> None:
+        indice = e.control.selected_index
+        await ejecutar(self.page.close_drawer())
+        if indice == len(self.menu):
+            await self.cerrar_sesion()
+            return
+        await self.ir_a(indice)
+
+    async def ir_a(self, indice: int) -> None:
+        titulo, _, abrir = self.menu[indice]
+        self.page.appbar.title = ft.Text(titulo)
+        self.page.drawer.selected_index = indice
+        await abrir()
+
+    async def ver_vencidos(self, e=None) -> None:
+        """Atajo desde el aviso del Inicio hacia la pantalla de vencidos."""
+        await self.ir_a(len(self.menu) - 1)
+
+    async def ir_inicio(self) -> None:
+        pantalla = DashboardScreen(self.resumen, self.prestamos, self.auth.usuario, self.ver_vencidos)
+        self.mostrar(pantalla.vista)
+        await pantalla.cargar()
+
+    async def ir_libros(self) -> None:
+        pantalla = LibrosScreen(
+            self.page,
+            self.libros,
+            self.categorias,
+            self.prestamos,
+            self.auth.usuario,
+            self.ir_libro_formulario,
+        )
+        self.mostrar(pantalla.vista)
+        await pantalla.cargar()
+
+    async def ir_libro_formulario(self, libro_id: int | None = None) -> None:
+        pantalla = LibroFormScreen(
+            self.page, self.libros, self.autores, self.categorias, libro_id, self.ir_libros
+        )
+        self.mostrar(pantalla.vista)
+        await pantalla.cargar()
+
+    async def ir_categorias(self) -> None:
+        pantalla = CategoriasScreen(
+            self.page, self.categorias, self.auth.usuario, self.ir_categoria_formulario
+        )
+        self.mostrar(pantalla.vista)
+        await pantalla.cargar()
+
+    async def ir_categoria_formulario(self, categoria=None) -> None:
+        pantalla = CategoriaFormScreen(self.page, self.categorias, categoria, self.ir_categorias)
+        self.mostrar(pantalla.vista)
+
+    async def ir_prestamos(self) -> None:
+        pantalla = PrestamosScreen(self.page, self.prestamos, self.auth.usuario)
+        self.mostrar(pantalla.vista)
+        await pantalla.cargar()
+
+    async def ir_isbn(self) -> None:
+        self.mostrar(IsbnScreen(self.isbn).vista)
+
+    async def ir_vencidos(self) -> None:
+        pantalla = PrestamosScreen(self.page, self.prestamos, self.auth.usuario, solo_vencidos=True)
+        self.mostrar(pantalla.vista)
+        await pantalla.cargar()
+
+    async def iniciar(self) -> None:
+        """Al abrir la app: si hay una sesión guardada y válida, entra directo."""
+        try:
+            usuario = await self.auth.restaurar_sesion()
+        except ApiError as ex:
+            self.mostrar_login(ex.mensaje)
+            return
+
+        if usuario:
+            await self.mostrar_inicio_sesion(usuario)
+        else:
+            self.mostrar_login()
+
+    async def sesion_iniciada(self, usuario) -> None:
+        await self.mostrar_inicio_sesion(usuario)
+
+    async def cerrar_sesion(self, e=None) -> None:
+        await self.auth.cerrar_sesion()
+        self.mostrar_login()
+
+    async def sesion_expirada(self) -> None:
+        """La API respondió 401: se borra la sesión y se vuelve al login."""
+        await self.auth.limpiar()
+        self.mostrar_login("Tu sesión venció. Inicia sesión de nuevo.")
+
+
+async def main(page: ft.Page):
+    page.title = "LibreApp"
+    # Dos temas visuales intercambiables con el mismo color base.
+    page.theme = ft.Theme(color_scheme_seed=ft.Colors.INDIGO)
+    page.dark_theme = ft.Theme(color_scheme_seed=ft.Colors.INDIGO)
+    page.theme_mode = ft.ThemeMode.LIGHT
+
+    app = LibreApp(page)
+    await app.iniciar()
+
+
+if __name__ == "__main__":
+    ft.run(main)
