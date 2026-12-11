@@ -3,6 +3,7 @@ import asyncio
 
 import flet as ft
 
+import validators
 from services.api_client import ApiClient, ApiError
 from services.auth_service import AuthService
 from services.autores_service import AutoresService
@@ -11,7 +12,7 @@ from services.isbn_service import IsbnService
 from services.libros_service import LibrosService
 from services.prestamos_service import PrestamosService
 from services.resumen_service import ResumenService
-from ui.components import ejecutar
+from ui.components import COLOR_ERROR, aviso, ejecutar, texto_error
 from ui.screens.categoria_form_screen import CategoriaFormScreen
 from ui.screens.categorias_screen import CategoriasScreen
 from ui.screens.dashboard_screen import DashboardScreen
@@ -26,6 +27,8 @@ VERDE = "#2f5d50"
 VERDE_OSCURO = "#1b3a32"
 DORADO = "#c9a24b"
 TINTA = "#1f2a2e"
+
+MENSAJE_SESION_VENCIDA = "Tu sesión venció. Inicia sesión de nuevo."
 
 
 def crear_tema() -> ft.Theme:
@@ -55,6 +58,7 @@ class LibreApp:
         self.menu: list = []  # (título, ícono, función async que muestra la pantalla)
         self.indice_actual = 0
         self.en_formulario = False
+        self._reautenticando = False
         self._vigia: asyncio.Task | None = None
         self.boton_tema = ft.IconButton(icon_color=DORADO, on_click=self.cambiar_tema)
         self._icono_tema()
@@ -276,6 +280,8 @@ class LibreApp:
         self.mostrar(pantalla.vista)
         await pantalla.cargar()
 
+    # ---------- Sesión ----------
+
     async def iniciar(self) -> None:
         """Al abrir la app: si hay una sesión guardada y válida, entra directo."""
         try:
@@ -287,7 +293,7 @@ class LibreApp:
         if usuario:
             await self.mostrar_inicio_sesion(usuario)
         else:
-            self.mostrar_login()
+            self.mostrar_login(MENSAJE_SESION_VENCIDA if self.auth.sesion_vencida else None)
 
     async def sesion_iniciada(self, usuario) -> None:
         await self.mostrar_inicio_sesion(usuario)
@@ -297,9 +303,69 @@ class LibreApp:
         self.mostrar_login()
 
     async def sesion_expirada(self) -> None:
-        """La API respondió 401: se borra la sesión y se vuelve al login."""
-        await self.auth.limpiar()
-        self.mostrar_login("Tu sesión venció. Inicia sesión de nuevo.")
+        """La API respondió 401: avisa sobre la pantalla actual y pide iniciar sesión de nuevo.
+
+        No se reemplaza la pantalla: así no se pierde lo que el usuario estaba viendo o escribiendo.
+        """
+        usuario = self.auth.usuario
+        if usuario is None:
+            self.mostrar_login(MENSAJE_SESION_VENCIDA)
+            return
+        if self._reautenticando:
+            return
+        self._reautenticando = True
+
+        mensaje = ft.Text("", color=COLOR_ERROR)
+        contrasena = ft.TextField(
+            label="Contraseña",
+            password=True,
+            can_reveal_password=True,
+            autofocus=True,
+        )
+
+        async def entrar(e):
+            error = validators.validar_obligatorio(contrasena.value, "La contraseña es obligatoria.")
+            if error:
+                mensaje.value = error
+                mensaje.update()
+                return
+            try:
+                await self.auth.iniciar_sesion(usuario.correo, contrasena.value)
+            except ApiError as ex:
+                mensaje.value = texto_error(ex)
+                mensaje.update()
+                return
+            self.page.pop_dialog()
+            self._reautenticando = False
+            aviso(self.page, "Sesión renovada.")
+            await self.refrescar()
+
+        async def salir(e):
+            self.page.pop_dialog()
+            self._reautenticando = False
+            await self.cerrar_sesion()
+
+        contrasena.on_submit = entrar
+
+        self.page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Tu sesión venció"),
+                content=ft.Column(
+                    tight=True,
+                    width=320,
+                    controls=[
+                        ft.Text(f"Inicia sesión de nuevo para continuar como {usuario.correo}."),
+                        contrasena,
+                        mensaje,
+                    ],
+                ),
+                actions=[
+                    ft.TextButton(content="Salir", on_click=salir),
+                    ft.Button(content="Iniciar sesión", icon=ft.Icons.LOGIN, on_click=entrar),
+                ],
+            )
+        )
 
 
 async def main(page: ft.Page):

@@ -10,6 +10,7 @@ class AuthService:
     def __init__(self, cliente: ApiClient):
         self.cliente = cliente
         self.usuario: Usuario | None = None
+        self.sesion_vencida = False  # True si el token guardado ya no era válido al abrir la app
         # Almacenamiento local del dispositivo. Se guarda la referencia para que Flet no lo descarte.
         self.preferencias = ft.SharedPreferences()
 
@@ -27,6 +28,7 @@ class AuthService:
         await self.preferencias.set(config.TOKEN_KEY, datos["token"])
         self.usuario = Usuario.desde_api(datos["user"])
         self.cliente.usuario_id = self.usuario.id
+        self.sesion_vencida = False
         return self.usuario
 
     async def restaurar_sesion(self) -> Usuario | None:
@@ -42,6 +44,7 @@ class AuthService:
         try:
             respuesta = await self.cliente.solicitar("GET", "/me", avisar_401=False)
         except SesionExpirada:
+            self.sesion_vencida = True
             await self.limpiar()
             return None
 
