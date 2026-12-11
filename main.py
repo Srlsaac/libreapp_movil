@@ -1,4 +1,6 @@
 """Punto de entrada de la aplicación LibreApp (móvil)."""
+import asyncio
+
 import flet as ft
 
 from services.api_client import ApiClient, ApiError
@@ -42,6 +44,7 @@ class LibreApp:
         self.page = page
         self.cliente = ApiClient()
         self.cliente.al_expirar_sesion = self.sesion_expirada
+        self.cliente.al_cambiar_estado = self.estado_cambio
         self.auth = AuthService(self.cliente)
         self.libros = LibrosService(self.cliente)
         self.autores = AutoresService(self.cliente)
@@ -50,8 +53,80 @@ class LibreApp:
         self.prestamos = PrestamosService(self.cliente)
         self.isbn = IsbnService(self.cliente)
         self.menu: list = []  # (título, ícono, función async que muestra la pantalla)
+        self.indice_actual = 0
+        self.en_formulario = False
+        self._vigia: asyncio.Task | None = None
         self.boton_tema = ft.IconButton(icon_color=DORADO, on_click=self.cambiar_tema)
         self._icono_tema()
+
+        # Indicador de estado de la conexión (barra superior).
+        self.estado_icono = ft.Icon(ft.Icons.CLOUD_DONE, color=ft.Colors.GREEN_400, size=20)
+        self.estado_titulo = ft.Text("En línea", size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE)
+        self.estado_detalle = ft.Text(
+            "", size=10, color=ft.Colors.with_opacity(0.7, ft.Colors.WHITE)
+        )
+        self.indicador = ft.Container(
+            tooltip="Toca para sincronizar",
+            padding=6,
+            on_click=self.sincronizar,
+            content=ft.Row(
+                spacing=6,
+                controls=[
+                    self.estado_icono,
+                    ft.Column(spacing=0, controls=[self.estado_titulo, self.estado_detalle]),
+                ],
+            ),
+        )
+
+    # ---------- Estado de la conexión y sincronización ----------
+
+    def _pintar_estado(self) -> None:
+        c = self.cliente
+        if c.en_linea:
+            self.estado_icono.icon = ft.Icons.CLOUD_DONE
+            self.estado_icono.color = ft.Colors.GREEN_400
+            self.estado_titulo.value = "En línea"
+            self.estado_detalle.value = (
+                f"Sincronizado {c.ultima_sync:%H:%M}" if c.ultima_sync else ""
+            )
+        else:
+            self.estado_icono.icon = ft.Icons.CLOUD_OFF
+            self.estado_icono.color = ft.Colors.ORANGE_400
+            self.estado_titulo.value = "Sin conexión"
+            self.estado_detalle.value = (
+                f"Datos del {c.ultima_sync:%d/%m %H:%M}" if c.ultima_sync else "Sin datos guardados"
+            )
+        try:
+            self.indicador.update()
+        except Exception:
+            pass  # El indicador aún no está en pantalla (por ejemplo, en el login).
+
+    def estado_cambio(self) -> None:
+        """El cliente avisa cuando cambia el estado: se repinta y, sin conexión, se vigila."""
+        self._pintar_estado()
+        if not self.cliente.en_linea and (self._vigia is None or self._vigia.done()):
+            self._vigia = asyncio.create_task(self.vigilar_conexion())
+
+    async def vigilar_conexion(self) -> None:
+        """Sin conexión: revisa cada 10 s y, al volver, actualiza la copia local y la pantalla."""
+        while not self.cliente.en_linea:
+            await asyncio.sleep(10)
+            if await self.cliente.hay_conexion():
+                self.cliente.marcar_en_linea()
+                await self.refrescar()
+
+    async def refrescar(self) -> None:
+        """Vuelve a cargar la pantalla actual (no en formularios, para no perder lo escrito)."""
+        if self.en_formulario or not self.menu or self.auth.usuario is None:
+            return
+        await self.ir_a(self.indice_actual)
+
+    async def sincronizar(self, e) -> None:
+        if not self.cliente.en_linea and not await self.cliente.hay_conexion():
+            self._pintar_estado()
+            return
+        self.cliente.marcar_en_linea()
+        await self.refrescar()
 
     # ---------- Tema claro / oscuro ----------
 
@@ -71,6 +146,7 @@ class LibreApp:
 
     def mostrar(self, vista: ft.Control, relleno: int = 20) -> None:
         """Reemplaza el contenido de la página por la pantalla indicada."""
+        self.en_formulario = False
         self.page.controls.clear()
         self.page.controls.append(
             ft.SafeArea(expand=True, content=ft.Container(expand=True, padding=relleno, content=vista))
@@ -124,7 +200,7 @@ class LibreApp:
             color=ft.Colors.WHITE,
             leading=ft.IconButton(icon=ft.Icons.MENU, icon_color=DORADO, on_click=self.abrir_menu),
             title=ft.Text("Inicio", weight=ft.FontWeight.BOLD),
-            actions=[self.boton_tema],
+            actions=[self.indicador, self.boton_tema],
         )
         await self.ir_a(0)
 
@@ -140,6 +216,7 @@ class LibreApp:
         await self.ir_a(indice)
 
     async def ir_a(self, indice: int) -> None:
+        self.indice_actual = indice
         titulo, _, abrir = self.menu[indice]
         self.page.appbar.title = ft.Text(titulo, weight=ft.FontWeight.BOLD)
         self.page.drawer.selected_index = indice
@@ -171,6 +248,7 @@ class LibreApp:
             self.page, self.libros, self.autores, self.categorias, libro_id, self.ir_libros
         )
         self.mostrar(pantalla.vista)
+        self.en_formulario = True
         await pantalla.cargar()
 
     async def ir_categorias(self) -> None:
@@ -183,6 +261,7 @@ class LibreApp:
     async def ir_categoria_formulario(self, categoria=None) -> None:
         pantalla = CategoriaFormScreen(self.page, self.categorias, categoria, self.ir_categorias)
         self.mostrar(pantalla.vista)
+        self.en_formulario = True
 
     async def ir_prestamos(self) -> None:
         pantalla = PrestamosScreen(self.page, self.prestamos, self.auth.usuario)
