@@ -72,7 +72,7 @@ La interfaz (`ui/`) nunca llama a la API directamente: usa los servicios, y los 
 ## Instalación
 
 ```bash
-git clone https://github.com/TU_USUARIO/libreapp-movil.git
+git clone https://github.com/Srlsaac/libreapp-movil.git
 cd libreapp-movil
 python -m venv .venv
 .venv\Scripts\Activate.ps1     # En Linux o macOS: source .venv/bin/activate

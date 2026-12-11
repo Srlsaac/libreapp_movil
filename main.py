@@ -19,6 +19,23 @@ from ui.screens.libros_screen import LibrosScreen
 from ui.screens.login_screen import LoginScreen
 from ui.screens.prestamos_screen import PrestamosScreen
 
+# Paleta de LibreApp (la misma de la web).
+VERDE = "#2f5d50"
+VERDE_OSCURO = "#1b3a32"
+DORADO = "#c9a24b"
+TINTA = "#1f2a2e"
+
+
+def crear_tema() -> ft.Theme:
+    """Tema con la paleta de LibreApp; se usa en claro y en oscuro."""
+    return ft.Theme(
+        color_scheme_seed=VERDE,
+        data_table_theme=ft.DataTableTheme(
+            heading_row_color=ft.Colors.with_opacity(0.12, VERDE),
+            heading_text_style=ft.TextStyle(weight=ft.FontWeight.BOLD),
+        ),
+    )
+
 
 class LibreApp:
     def __init__(self, page: ft.Page):
@@ -33,7 +50,7 @@ class LibreApp:
         self.prestamos = PrestamosService(self.cliente)
         self.isbn = IsbnService(self.cliente)
         self.menu: list = []  # (título, ícono, función async que muestra la pantalla)
-        self.boton_tema = ft.IconButton(on_click=self.cambiar_tema)
+        self.boton_tema = ft.IconButton(icon_color=DORADO, on_click=self.cambiar_tema)
         self._icono_tema()
 
     # ---------- Tema claro / oscuro ----------
@@ -52,16 +69,18 @@ class LibreApp:
 
     # ---------- Pantallas ----------
 
-    def mostrar(self, vista: ft.Control) -> None:
+    def mostrar(self, vista: ft.Control, relleno: int = 20) -> None:
         """Reemplaza el contenido de la página por la pantalla indicada."""
         self.page.controls.clear()
-        self.page.controls.append(ft.SafeArea(expand=True, content=vista))
+        self.page.controls.append(
+            ft.SafeArea(expand=True, content=ft.Container(expand=True, padding=relleno, content=vista))
+        )
         self.page.update()
 
     def mostrar_login(self, mensaje: str | None = None) -> None:
         self.page.appbar = None
         self.page.drawer = None
-        self.mostrar(LoginScreen(self.auth, self.sesion_iniciada, mensaje).vista)
+        self.mostrar(LoginScreen(self.auth, self.sesion_iniciada, mensaje).vista, relleno=0)
 
     async def mostrar_inicio_sesion(self, usuario) -> None:
         """Arma la barra superior y el menú lateral según el rol y abre el Inicio."""
@@ -82,26 +101,29 @@ class LibreApp:
         destinos = [ft.NavigationDrawerDestination(label=t, icon=i) for t, i, _ in self.menu]
         destinos.append(ft.NavigationDrawerDestination(label="Cerrar sesión", icon=ft.Icons.LOGOUT))
 
+        cabecera = ft.Container(
+            bgcolor=VERDE_OSCURO,
+            padding=24,
+            content=ft.Column(
+                spacing=6,
+                controls=[
+                    ft.Icon(ft.Icons.ACCOUNT_CIRCLE, size=48, color=DORADO),
+                    ft.Text(usuario.nombre, size=18, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                    ft.Text(f"Rol: {usuario.rol}", color=DORADO),
+                ],
+            ),
+        )
+
         self.page.drawer = ft.NavigationDrawer(
             selected_index=0,
             on_change=self.cambiar_opcion,
-            controls=[
-                ft.Container(
-                    padding=20,
-                    content=ft.Column(
-                        controls=[
-                            ft.Text(usuario.nombre, size=18, weight=ft.FontWeight.BOLD),
-                            ft.Text(f"Rol: {usuario.rol}"),
-                        ]
-                    ),
-                ),
-                ft.Divider(),
-                *destinos,
-            ],
+            controls=[cabecera, ft.Container(height=8), *destinos],
         )
         self.page.appbar = ft.AppBar(
-            leading=ft.IconButton(icon=ft.Icons.MENU, on_click=self.abrir_menu),
-            title=ft.Text("Inicio"),
+            bgcolor=TINTA,
+            color=ft.Colors.WHITE,
+            leading=ft.IconButton(icon=ft.Icons.MENU, icon_color=DORADO, on_click=self.abrir_menu),
+            title=ft.Text("Inicio", weight=ft.FontWeight.BOLD),
             actions=[self.boton_tema],
         )
         await self.ir_a(0)
@@ -119,7 +141,7 @@ class LibreApp:
 
     async def ir_a(self, indice: int) -> None:
         titulo, _, abrir = self.menu[indice]
-        self.page.appbar.title = ft.Text(titulo)
+        self.page.appbar.title = ft.Text(titulo, weight=ft.FontWeight.BOLD)
         self.page.drawer.selected_index = indice
         await abrir()
 
@@ -203,9 +225,10 @@ class LibreApp:
 
 async def main(page: ft.Page):
     page.title = "LibreApp"
-    # Dos temas visuales intercambiables con el mismo color base.
-    page.theme = ft.Theme(color_scheme_seed=ft.Colors.INDIGO)
-    page.dark_theme = ft.Theme(color_scheme_seed=ft.Colors.INDIGO)
+    page.padding = 0
+    # Dos temas visuales intercambiables, con la paleta de LibreApp.
+    page.theme = crear_tema()
+    page.dark_theme = crear_tema()
     page.theme_mode = ft.ThemeMode.LIGHT
 
     app = LibreApp(page)
