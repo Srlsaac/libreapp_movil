@@ -11,6 +11,7 @@ from services.categorias_service import CategoriasService
 from services.isbn_service import IsbnService
 from services.libros_service import LibrosService
 from services.prestamos_service import PrestamosService
+from services.reportes_service import ReportesService
 from services.resumen_service import ResumenService
 from ui.components import COLOR_ERROR, aviso, ejecutar, texto_error
 from ui.screens.categoria_form_screen import CategoriaFormScreen
@@ -21,6 +22,7 @@ from ui.screens.libro_form_screen import LibroFormScreen
 from ui.screens.libros_screen import LibrosScreen
 from ui.screens.login_screen import LoginScreen
 from ui.screens.prestamos_screen import PrestamosScreen
+from ui.screens.reportes_screen import ReportesScreen
 
 # Paleta de LibreApp (la misma de la web).
 VERDE = "#2f5d50"
@@ -55,6 +57,7 @@ class LibreApp:
         self.resumen = ResumenService(self.cliente)
         self.prestamos = PrestamosService(self.cliente)
         self.isbn = IsbnService(self.cliente)
+        self.reportes = ReportesService(self.cliente)
         self.menu: list = []  # (título, ícono, función async que muestra la pantalla)
         self.indice_actual = 0
         self.en_formulario = False
@@ -175,6 +178,7 @@ class LibreApp:
                 self.ir_prestamos,
             ),
             ("API pública", ft.Icons.PUBLIC, self.ir_isbn),
+            ("Reportes", ft.Icons.DOWNLOAD, self.ir_reportes),
             ("Vencidos", ft.Icons.WARNING_AMBER, self.ir_vencidos),
         ]
 
@@ -274,6 +278,11 @@ class LibreApp:
 
     async def ir_isbn(self) -> None:
         self.mostrar(IsbnScreen(self.isbn).vista)
+
+    async def ir_reportes(self) -> None:
+        pantalla = ReportesScreen(self.page, self.reportes, self.categorias)
+        self.mostrar(pantalla.vista)
+        await pantalla.cargar()
 
     async def ir_vencidos(self) -> None:
         pantalla = PrestamosScreen(self.page, self.prestamos, self.auth.usuario, solo_vencidos=True)
