@@ -10,6 +10,7 @@ from services.autores_service import AutoresService
 from services.categorias_service import CategoriasService
 from services.isbn_service import IsbnService
 from services.libros_service import LibrosService
+from services.monitoreo_service import MonitoreoService
 from services.prestamos_service import PrestamosService
 from services.reportes_service import ReportesService
 from services.resumen_service import ResumenService
@@ -21,6 +22,7 @@ from ui.screens.isbn_screen import IsbnScreen
 from ui.screens.libro_form_screen import LibroFormScreen
 from ui.screens.libros_screen import LibrosScreen
 from ui.screens.login_screen import LoginScreen
+from ui.screens.monitoreo_screen import MonitoreoScreen
 from ui.screens.prestamos_screen import PrestamosScreen
 from ui.screens.reportes_screen import ReportesScreen
 
@@ -58,6 +60,7 @@ class LibreApp:
         self.prestamos = PrestamosService(self.cliente)
         self.isbn = IsbnService(self.cliente)
         self.reportes = ReportesService(self.cliente)
+        self.monitoreo = MonitoreoService(self.cliente)
         self.menu: list = []  # (título, ícono, función async que muestra la pantalla)
         self.indice_actual = 0
         self.en_formulario = False
@@ -179,8 +182,10 @@ class LibreApp:
             ),
             ("API pública", ft.Icons.PUBLIC, self.ir_isbn),
             ("Reportes", ft.Icons.DOWNLOAD, self.ir_reportes),
-            ("Vencidos", ft.Icons.WARNING_AMBER, self.ir_vencidos),
         ]
+        if usuario.es_admin:
+            self.menu.append(("Monitoreo", ft.Icons.MONITOR_HEART, self.ir_monitoreo))
+        self.menu.append(("Vencidos", ft.Icons.WARNING_AMBER, self.ir_vencidos))
 
         destinos = [ft.NavigationDrawerDestination(label=t, icon=i) for t, i, _ in self.menu]
         destinos.append(ft.NavigationDrawerDestination(label="Cerrar sesión", icon=ft.Icons.LOGOUT))
@@ -283,6 +288,9 @@ class LibreApp:
         pantalla = ReportesScreen(self.page, self.reportes, self.categorias)
         self.mostrar(pantalla.vista)
         await pantalla.cargar()
+
+    async def ir_monitoreo(self) -> None:
+        self.mostrar(MonitoreoScreen(self.monitoreo).vista)
 
     async def ir_vencidos(self) -> None:
         pantalla = PrestamosScreen(self.page, self.prestamos, self.auth.usuario, solo_vencidos=True)

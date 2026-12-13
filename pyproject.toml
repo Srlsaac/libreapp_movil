@@ -1,0 +1,15 @@
+[project]
+name = "libreapp"
+version = "1.0.0"
+description = "LibreApp: aplicación móvil de la biblioteca virtual, que consume la API de https://libre.boats"
+dependencies = [
+    "flet==1.1.4",
+    "flet-charts==1.1.4",
+    "httpx",
+]
+
+[tool.flet]
+product = "LibreApp"
+org = "com.libreapp"
+company = "LibreApp"
+copyright = "Sneider Isaac Pérez Rodríguez"

@@ -60,7 +60,7 @@ class ApiClient:
         self._http = httpx.AsyncClient(
             base_url=config.API_BASE_URL,
             timeout=config.REQUEST_TIMEOUT,
-            headers={"Accept": "application/json"},
+            headers={"Accept": "application/json", "X-Client": config.CLIENT_ID},
         )
 
     # ---------- Estado de la conexión ----------
